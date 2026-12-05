@@ -33,6 +33,7 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
     @config = Aikido::Zen.config
     @config.api_token = "TOKEN"
     @config.realtime_settings_updates_enabled = true
+    stub_request(:get, "#{@config.api_endpoint}/api/runtime/sidequest/config").to_return(status: 204)
 
     @collector = Aikido::Zen.collector
     @worker = MockWorker.new
@@ -239,7 +240,7 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
   end
 
   test "#start! starts heartbeats and the api_stream even if the initial settings update reports no change" do
-    assert_difference "@worker.jobs.size", +1 do
+    assert_difference "@worker.jobs.size", +2 do
       @agent.stub :update_settings_from_runtime_config!, ->(*) { false } do
         @agent.start!
       end
@@ -252,7 +253,7 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
   test "#start! starts polling for setting updates every minute" do
     @api_client.expect :should_fetch_settings?, false
 
-    assert_difference "@worker.jobs.size", +1 do
+    assert_difference "@worker.jobs.size", +2 do
       @agent.start!
     end
 
@@ -275,6 +276,17 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
     assert_logged :info, /updated runtime settings after polling/i
 
     assert_mock @api_client
+  end
+
+  test "#start! polls the Sidequest config" do
+    stub_request(:get, "#{@config.api_endpoint}/api/runtime/sidequest/config").to_return(body: JSON.generate(
+      "updatedAt" => 1, "enabled" => true, "sidequestIPs" => ["192.0.2.1"],
+      "responseTimeoutMs" => 1000, "maxBodySizeBytes" => 4096, "maxInflightRequests" => 1
+    ))
+
+    @agent.start!
+
+    assert Aikido::Zen.sidequest.admit("192.0.2.1") { true }
   end
 
   test "#handle_attack logs the attack's message" do
