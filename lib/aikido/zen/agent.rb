@@ -76,6 +76,9 @@ module Aikido::Zen
             @config.logger.debug("Received server-sent event: config-updated")
             settings_updated(event)
           end
+          @api_stream.handle("sidequest-ips-changed") do |event|
+            Aikido::Zen.sidequest.apply_ip_changes(event[:data])
+          end
 
           @api_stream.start!
         end
@@ -90,6 +93,7 @@ module Aikido::Zen
       end
 
       poll_for_setting_updates
+      poll_for_sidequest_config
 
       @config.initial_heartbeat_delays.each do |heartbeat_delay|
         @worker.delay(heartbeat_delay) do
@@ -224,6 +228,13 @@ module Aikido::Zen
     end
 
     private
+
+    def poll_for_sidequest_config
+      client = Sidequest::Client.new(config: @config)
+      @worker.every(@config.polling_interval, run_now: true) do
+        Aikido::Zen.sidequest.apply_config(client.fetch_config)
+      end
+    end
 
     def attack_log_message(attack)
       input = attack.as_json

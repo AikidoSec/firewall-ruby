@@ -213,6 +213,27 @@ class Aikido::Zen::WorkerProcess::Agent::ServerTest < ActiveSupport::TestCase
     client.stop
   end
 
+  test "workers receive Sidequest IP changes without resending a known snapshot" do
+    sidequest = Aikido::Zen.sidequest
+    sidequest.apply_config(
+      "updatedAt" => 1, "enabled" => true, "sidequestIPs" => ["192.0.2.1"],
+      "responseTimeoutMs" => 1000, "maxBodySizeBytes" => 4096, "maxInflightRequests" => 1
+    )
+
+    @server.start
+    client = Aikido::Zen::RPC::Client.start(Aikido::Zen.secret, @server.host, @server.port)
+    before = client.invoke("updated_settings", 2.0).fetch("sidequest")
+    assert_equal ["192.0.2.1"], before["sidequestIPs"]
+    refute client.invoke("updated_settings", 2.0, nil, nil, before["updatedAt"]).key?("sidequest")
+
+    sidequest.apply_ip_changes("updatedAt" => 2, "added" => ["192.0.2.2"], "removed" => ["192.0.2.1"])
+    after = client.invoke("updated_settings", 2.0, nil, nil, before["updatedAt"]).fetch("sidequest")
+    assert_equal ["192.0.2.2"], after["sidequestIPs"]
+    assert_equal 2, after["updatedAt"]
+  ensure
+    client&.stop
+  end
+
   test "send_collector_events handler pushes events into the collector" do
     input_events = Array.new(3) { Aikido::Zen::Collector::Events::TrackRequest.new }
     input_events_data = input_events.map(&:as_json)
