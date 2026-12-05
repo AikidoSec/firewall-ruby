@@ -1,0 +1,113 @@
+# frozen_string_literal: true
+
+require "uri"
+
+module Aikido::Zen
+  module Middleware
+    class SidequestResponder
+      FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
+
+      def initialize(app, zen: Aikido::Zen)
+        @app = app
+        @zen = zen
+      end
+
+      def call(env)
+        try_sidequest(env) || @app.call(env)
+      end
+
+      private
+
+      def try_sidequest(env)
+        context = @zen.current_context
+        return if !context || context.protection_disabled?
+
+        ip = context.request.client_ip
+        return unless ip
+
+        sidequest = @zen.sidequest
+        settings = sidequest.settings
+        return unless sidequest.sidequest_ip?(ip, settings)
+
+        sidequest.within_inflight_limit(settings) { |attempt| serve_decoy(env, ip, attempt) }
+      rescue
+        nil
+      end
+
+      def serve_decoy(env, ip, attempt)
+        deadline = Sidequest::Deadline.new(attempt.settings.response_timeout_ms)
+        decoy_request = {"ipAddress" => ip, "method" => env["REQUEST_METHOD"], "path" => raw_path(env)}
+        action = attempt.call_backend_within_deadline(deadline) do |timeout|
+          client.fetch_decoy(decoy_request, timeout: timeout)
+        end
+
+        case kind(action)
+        when "decoy"
+          decoy_response(action, deadline)
+        when "form"
+          return if deadline.passed?
+
+          body_fields = extract_form_fields(env, action["bodyFields"], attempt.settings.max_body_size_bytes)
+          return unless body_fields
+
+          submission = {"ipAddress" => ip, "continuationId" => action["continuationId"], "bodyFields" => body_fields}
+          next_action = attempt.call_backend_within_deadline(deadline) do |timeout|
+            client.submit_form(submission, timeout: timeout)
+          end
+          decoy_response(next_action, deadline) if kind(next_action) == "decoy"
+        end
+      end
+
+      def extract_form_fields(env, allowed_fields, max_bytes)
+        return unless form_url_encoded?(env["CONTENT_TYPE"])
+
+        body = read_form_body(env, max_bytes)
+        return unless body
+
+        URI.decode_www_form(body).to_h.slice(*allowed_fields)
+      end
+
+      def form_url_encoded?(content_type)
+        media_type = content_type&.split(";", 2)&.first&.strip
+        !!media_type&.casecmp?(FORM_CONTENT_TYPE)
+      end
+
+      def kind(action)
+        action["kind"] if action.is_a?(Hash)
+      end
+
+      def client
+        @client ||= Sidequest::Client.new(config: @zen.config)
+      end
+
+      def raw_path(env)
+        "#{env["SCRIPT_NAME"]}#{env["PATH_INFO"]}"
+      end
+
+      # If Sidequest doesn't serve a decoy, the app should see the input as we found it.
+      def read_form_body(env, max_bytes)
+        length = env["CONTENT_LENGTH"].to_i
+        return unless length.between?(1, max_bytes)
+
+        input = env["rack.input"]
+        position = input.pos
+        begin
+          input.seek(0)
+          input.read(length)
+        ensure
+          input.seek(position)
+        end
+      end
+
+      def decoy_response(decoy, deadline)
+        return if deadline.passed?
+
+        body = decoy["bodyBase64"].to_s.unpack1("m")
+        headers = decoy["headers"].to_h.transform_keys(&:downcase)
+          .merge("cache-control" => "no-store", "content-length" => body.bytesize.to_s)
+
+        [decoy["status"], headers, [body]]
+      end
+    end
+  end
+end

@@ -13,6 +13,9 @@ require_relative "zen/agent"
 require_relative "zen/api_client"
 require_relative "zen/api_cache"
 require_relative "zen/api_stream"
+require_relative "zen/sidequest"
+require_relative "zen/sidequest/client"
+require_relative "zen/sidequest/deadline"
 require_relative "zen/context"
 require_relative "zen/current_context"
 require_relative "zen/worker_process"
@@ -23,6 +26,7 @@ require_relative "zen/middleware/allowed_address_checker"
 require_relative "zen/middleware/ip_list_checker"
 require_relative "zen/middleware/user_agent_checker"
 require_relative "zen/middleware/attack_protector"
+require_relative "zen/middleware/sidequest_responder"
 require_relative "zen/middleware/attack_wave_protector"
 require_relative "zen/middleware/request_tracker"
 require_relative "zen/outbound_connection"
@@ -99,6 +103,10 @@ module Aikido
 
     def self.api_cache
       @api_cache ||= APICache.new
+    end
+
+    def self.sidequest
+      @sidequest ||= Sidequest.new
     end
 
     def self.rate_limiter
@@ -501,6 +509,7 @@ module Aikido
       @worker_process_client = nil
       client&.stop
 
+      @sidequest = nil
       @running.make_false
     end
 

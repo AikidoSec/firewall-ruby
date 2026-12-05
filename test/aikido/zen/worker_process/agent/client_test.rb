@@ -435,7 +435,7 @@ class Aikido::Zen::WorkerProcess::Agent::ClientTest < ActiveSupport::TestCase
       worker.jobs[0].task.call
 
       _name, args = client.invoke_calls.last
-      assert_equal [KEEPALIVE_INTERVAL, 5, 9], args
+      assert_equal [KEEPALIVE_INTERVAL, 5, 9, nil], args
     end
   end
 
@@ -451,7 +451,7 @@ class Aikido::Zen::WorkerProcess::Agent::ClientTest < ActiveSupport::TestCase
       assert_logged :error, /failed to get settings from parent: boom/
 
       _name, args = client.invoke_calls.last
-      assert_equal [KEEPALIVE_INTERVAL, nil, 9], args
+      assert_equal [KEEPALIVE_INTERVAL, nil, 9, nil], args
     end
   end
 
@@ -478,7 +478,7 @@ class Aikido::Zen::WorkerProcess::Agent::ClientTest < ActiveSupport::TestCase
       assert_equal 60, Aikido::Zen.runtime_settings.heartbeat_interval
 
       _name, args = client.invoke_calls.last
-      assert_equal [KEEPALIVE_INTERVAL, 5, nil], args
+      assert_equal [KEEPALIVE_INTERVAL, 5, nil, nil], args
     end
   end
 
@@ -499,7 +499,21 @@ class Aikido::Zen::WorkerProcess::Agent::ClientTest < ActiveSupport::TestCase
       worker.jobs[0].task.call
 
       _name, args = client.invoke_calls.last
-      assert_equal [KEEPALIVE_INTERVAL, nil, 9], args
+      assert_equal [KEEPALIVE_INTERVAL, nil, 9, nil], args
+    end
+  end
+
+  test "the scheduled polling task applies a Sidequest config even when nothing else changed" do
+    payload = {
+      "updatedAt" => 1, "enabled" => true, "sidequestIPs" => ["192.0.2.1"],
+      "responseTimeoutMs" => 1000, "maxBodySizeBytes" => 4096, "maxInflightRequests" => 1
+    }
+
+    build_agent("updated_settings" => {"sidequest" => payload}) do |agent, worker, collector, client|
+      assert Aikido::Zen.sidequest.sidequest_ip?(payload["sidequestIPs"].first)
+
+      worker.jobs[0].task.call
+      assert_equal [KEEPALIVE_INTERVAL, nil, nil, payload["updatedAt"]], client.invoke_calls.last[1]
     end
   end
 
@@ -537,7 +551,7 @@ class Aikido::Zen::WorkerProcess::Agent::ClientTest < ActiveSupport::TestCase
       assert_nothing_raised { worker.jobs[0].task.call }
 
       _name, args = client.invoke_calls.last
-      assert_equal [KEEPALIVE_INTERVAL, 5, 9], args
+      assert_equal [KEEPALIVE_INTERVAL, 5, 9, nil], args
     end
   end
 
