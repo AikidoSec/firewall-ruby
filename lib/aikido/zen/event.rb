@@ -26,8 +26,17 @@ module Aikido::Zen
   module Events
     # Event sent when starting up the agent.
     class Started < Event
+      SUPPORTED_FEATURES = %w[
+        rate_limit_user_exclusions
+        idor_protection
+      ].freeze
+
       def initialize(**opts)
         super(type: "started", **opts)
+      end
+
+      def as_json
+        super.update("supportedFeatures" => SUPPORTED_FEATURES)
       end
     end
 
