@@ -95,6 +95,29 @@ class Aikido::Zen::Middleware::SidequestResponderTest < ActiveSupport::TestCase
     assert_equal [200, {"cache-control" => "no-store", "content-length" => "5", "retry-after" => "15"}, ["decoy"]], @app.call(form_env(""))
   end
 
+  test "submits only literal allowlisted JSON scalars" do
+    stub_fetch_decoy(FORM.merge("bodyFields" => %w[a.b yes count fraction unsafe overflow null nested]))
+    submit = stub_request(:post, SUBMIT_URL).with(body: {"ipAddress" => IP, "continuationId" => "form-1",
+                                                         "bodyFields" => {"a.b" => "literal", "yes" => true, "count" => 42, "fraction" => 1.25}}).to_return(status: 204)
+    payload = '{"a.b":"literal","yes":true,"count":42,"fraction":1.25,"unsafe":9007199254740992,"overflow":1e999,"null":null,"nested":{},"private":1}'
+    env = form_env(payload)
+    env["CONTENT_TYPE"] = "application/json; charset=utf-8"
+    Aikido::Zen.sidequest.apply_config(Aikido::Zen.sidequest.config_if_newer(nil).merge("updatedAt" => 2, "maxBodySizeBytes" => 256))
+
+    assert_equal [201, {}, [payload]], @app.call(env)
+    assert_requested submit, times: 1
+  end
+
+  test "falls through without submitting ambiguous or malformed forms" do
+    lookup = stub_fetch_decoy(FORM)
+    submit = stub_request(:post, SUBMIT_URL)
+    ["answer=one&%61nswer=two", "answer=%ZZ"].each do |payload|
+      assert_equal [201, {}, [payload]], @app.call(form_env(payload))
+    end
+    assert_requested lookup, times: 2
+    assert_not_requested submit
+  end
+
   test "falls through at the deadline but keeps the slot until the HTTP worker exits" do
     started = Queue.new
     canceled = Queue.new
