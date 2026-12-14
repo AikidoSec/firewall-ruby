@@ -25,21 +25,25 @@ class Aikido::Zen::Middleware::SidequestResponderTest < ActiveSupport::TestCase
     @app = Aikido::Zen::Middleware::ContextSetter.new(responder)
   end
 
-  test "serves the decoy using the mount prefix and escaped path without the query string" do
-    fetch_decoy = stub_fetch_decoy(DECOY, method: "GET", path: "/mounted/test%2Fdecoy")
+  test "uses the raw target even when the app path was normalized, and includes an already set user" do
+    lookup = stub_fetch_decoy(DECOY, method: "GET", path: "/mounted/a//b%2f/", user_id: "user-1")
+    responder = Aikido::Zen::Middleware::SidequestResponder.new(->(_) { flunk "app handled the decoy" })
+    app = Aikido::Zen::Middleware::ContextSetter.new(->(env) do
+      Aikido::Zen.set_user(id: "user-1")
+      responder.call(env)
+    end)
 
-    env = Rack::MockRequest.env_for("/test%2Fdecoy?not=sent", "REMOTE_ADDR" => IP, "SCRIPT_NAME" => "/mounted")
-    response = @app.call(env)
-
-    assert_equal [200, {"content-type" => "text/plain", "cache-control" => "no-store", "content-length" => "5"}, ["decoy"]], response
-    assert_requested fetch_decoy, times: 1
+    env = Rack::MockRequest.env_for("/a/b%2F", "REMOTE_ADDR" => IP,
+      "SCRIPT_NAME" => "/mounted", "REQUEST_URI" => "/mounted/a//b%2f/?not=sent")
+    assert_equal [200, {"content-type" => "text/plain", "cache-control" => "no-store", "content-length" => "5"}, ["decoy"]], app.call(env)
+    assert_requested lookup, times: 1
   end
 
   test "falls through when outbound blocking stops fetching the decoy" do
     Aikido::Zen.runtime_settings.block_new_outbound = true
     fetch_decoy = stub_fetch_decoy(DECOY, method: "GET")
 
-    assert_equal [201, {}, [""]], @app.call(Rack::MockRequest.env_for("/form", "REMOTE_ADDR" => IP))
+    assert_equal [201, {}, [""]], @app.call(Rack::MockRequest.env_for("/form", "REMOTE_ADDR" => IP, "REQUEST_URI" => "/form"))
     assert_not_requested fetch_decoy
   end
 
@@ -107,7 +111,7 @@ class Aikido::Zen::Middleware::SidequestResponderTest < ActiveSupport::TestCase
         end
         {status: 204}
       end
-    request = -> { @app.call(Rack::MockRequest.env_for("/slow", "REMOTE_ADDR" => IP)) }
+    request = -> { @app.call(Rack::MockRequest.env_for("/slow", "REMOTE_ADDR" => IP, "REQUEST_URI" => "/slow")) }
 
     rack_thread = Thread.new(&request)
     worker = Timeout.timeout(2) { started.pop }
@@ -153,14 +157,16 @@ class Aikido::Zen::Middleware::SidequestResponderTest < ActiveSupport::TestCase
   private
 
   def form_env(payload, path: "/form")
-    Rack::MockRequest.env_for(path, "REMOTE_ADDR" => IP,
+    Rack::MockRequest.env_for(path, "REMOTE_ADDR" => IP, "REQUEST_URI" => path,
       "CONTENT_TYPE" => "application/x-www-form-urlencoded",
       :method => "POST", :input => payload)
   end
 
-  def stub_fetch_decoy(data, method: "POST", path: "/form")
+  def stub_fetch_decoy(data, method: "POST", path: "/form", user_id: nil)
+    payload = {"ipAddress" => IP, "method" => method, "path" => path}
+    payload["userId"] = user_id if user_id
     stub_request(:post, "https://sidequest.example/api/runtime/sidequest/response")
-      .with(body: {"ipAddress" => IP, "method" => method, "path" => path}, headers: {"Authorization" => "test-token"})
+      .with(body: payload, headers: {"Authorization" => "test-token"})
       .to_return(body: JSON.generate(data))
   end
 end

@@ -30,14 +30,19 @@ module Aikido::Zen
         settings = sidequest.settings
         return unless sidequest.sidequest_ip?(ip, settings)
 
-        sidequest.within_inflight_limit(settings) { |attempt| serve_decoy(env, ip, attempt) }
+        path = raw_path(env)
+        return unless path
+
+        user_id = context.request.actor&.id
+        sidequest.within_inflight_limit(settings) { |attempt| serve_decoy(env, ip, user_id, path, attempt) }
       rescue
         nil
       end
 
-      def serve_decoy(env, ip, attempt)
+      def serve_decoy(env, ip, user_id, path, attempt)
         deadline = Sidequest::Deadline.new(attempt.settings.response_timeout_ms)
-        decoy_request = {"ipAddress" => ip, "method" => env["REQUEST_METHOD"], "path" => raw_path(env)}
+        decoy_request = {"ipAddress" => ip, "method" => env["REQUEST_METHOD"], "path" => path}
+        decoy_request["userId"] = user_id unless user_id.nil?
         action = attempt.call_backend_within_deadline(deadline) do |timeout|
           client.fetch_decoy(decoy_request, timeout: timeout)
         end
@@ -82,7 +87,9 @@ module Aikido::Zen
       end
 
       def raw_path(env)
-        "#{env["SCRIPT_NAME"]}#{env["PATH_INFO"]}"
+        # Sidequest matches the path as sent, which Puma keeps in REQUEST_URI.
+        target = env["REQUEST_URI"]
+        target.split(/[?#]/, 2).first if target&.start_with?("/")
       end
 
       # If Sidequest doesn't serve a decoy, the app should see the input as we found it.
