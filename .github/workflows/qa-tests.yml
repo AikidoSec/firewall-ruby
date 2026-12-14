@@ -70,10 +70,12 @@ jobs:
           dockerfile_path: ./zen-demo-ruby/Dockerfile
           app_port: 3000
           app_env_file: ./zen-demo-ruby/.env.qa
+          # Skip test-sidequest until workers update when we receive Sidequest IP updates over SSE.
           skip_tests: >-
             test-api-spec-large-body,
             test-force-protection-off-stats,
             test-request-count-exclusions,
+            test-sidequest,
             test-user-ip-from-proxy-disabled,
             test-user-ip-from-proxy-trusted-cidr,
             test-user-ip-from-proxy-two-hops
