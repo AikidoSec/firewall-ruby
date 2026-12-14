@@ -21,6 +21,7 @@ module Aikido::Zen
       settings: Aikido::Zen.runtime_settings,
       collector: Aikido::Zen.collector,
       worker: Aikido::Zen::Worker.new(config: config),
+      sidequest_worker: Aikido::Zen::Worker.new(config: config),
       api_client: Aikido::Zen::APIClient.new(config: config),
       api_stream: Aikido::Zen::APIStream.new(config: config)
     )
@@ -28,6 +29,8 @@ module Aikido::Zen
       @settings = settings
       @collector = collector
       @worker = worker
+      @sidequest_worker = sidequest_worker
+      @sidequest_refresh_pending = Concurrent::AtomicBoolean.new(false)
       @api_client = api_client
       @api_stream = api_stream
 
@@ -67,6 +70,8 @@ module Aikido::Zen
       at_exit { stop! if started? }
       # :nocov:
 
+      poll_for_sidequest_config
+
       report(Events::Started.new(time: @started_at)) do |response|
         update_settings_from_runtime_config!(response, reason: "after start")
         updated_settings!
@@ -74,6 +79,7 @@ module Aikido::Zen
         if @config.realtime_settings_updates_enabled? || @settings.realtime_settings_updates_enabled?
           @api_stream.handle("config-updated") do |event|
             @config.logger.debug("Received server-sent event: config-updated")
+            refresh_sidequest_on_event
             settings_updated(event)
           end
           @api_stream.handle("sidequest-ips-changed") do |event|
@@ -93,7 +99,6 @@ module Aikido::Zen
       end
 
       poll_for_setting_updates
-      poll_for_sidequest_config
 
       @config.initial_heartbeat_delays.each do |heartbeat_delay|
         @worker.delay(heartbeat_delay) do
@@ -113,6 +118,7 @@ module Aikido::Zen
       @worker.shutdown
 
       @api_stream.stop!
+      @sidequest_worker.shutdown
     end
 
     # Respond to the runtime settings changing after being fetched from the
@@ -230,10 +236,21 @@ module Aikido::Zen
     private
 
     def poll_for_sidequest_config
-      client = Sidequest::Client.new(config: @config)
-      @worker.every(@config.polling_interval, run_now: true) do
-        Aikido::Zen.sidequest.apply_config(client.fetch_config)
+      @sidequest_worker.every(60, run_now: true) { refresh_sidequest_config }
+    end
+
+    def refresh_sidequest_on_event
+      return unless @sidequest_refresh_pending.make_true
+
+      @sidequest_worker.perform do
+        @sidequest_refresh_pending.make_false
+        refresh_sidequest_config
       end
+    end
+
+    def refresh_sidequest_config
+      @sidequest_client ||= Sidequest::Client.new(config: @config)
+      Aikido::Zen.sidequest.apply_config(@sidequest_client.fetch_config)
     end
 
     def attack_log_message(attack)

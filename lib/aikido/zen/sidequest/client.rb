@@ -5,7 +5,7 @@ require "timeout"
 
 module Aikido::Zen
   class Sidequest::Client
-    CONFIG_TIMEOUT = 3
+    CONFIG_TIMEOUT = 10
 
     def initialize(config: Aikido::Zen.config, system_info: Aikido::Zen.system_info)
       @config = config
