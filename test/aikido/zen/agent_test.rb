@@ -33,9 +33,11 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
     @config = Aikido::Zen.config
     @config.api_token = "TOKEN"
     @config.realtime_settings_updates_enabled = true
+    stub_request(:get, "#{@config.api_endpoint}/api/runtime/sidequest/config").to_return(status: 204)
 
     @collector = Aikido::Zen.collector
     @worker = MockWorker.new
+    @sidequest_worker = MockWorker.new
     @api_client = Minitest::Mock.new(MockAPIClient.new)
     @api_stream = MockAPIStream.new
 
@@ -43,6 +45,7 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
       config: @config,
       collector: @collector,
       worker: @worker,
+      sidequest_worker: @sidequest_worker,
       api_client: @api_client,
       api_stream: @api_stream
     )
@@ -61,6 +64,7 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
       config: @config,
       collector: @collector,
       worker: @worker,
+      sidequest_worker: @sidequest_worker,
       api_client: @api_client,
       api_stream: @api_stream
     )
@@ -275,6 +279,25 @@ class Aikido::Zen::AgentTest < ActiveSupport::TestCase
     assert_logged :info, /updated runtime settings after polling/i
 
     assert_mock @api_client
+  end
+
+  test "refreshes Sidequest on config-updated even when the regular config is unchanged" do
+    Aikido::Zen.runtime_settings.updated_at = Time.at(1000)
+    snapshot = {"updatedAt" => 1, "enabled" => true, "sidequestIPs" => ["192.0.2.1"],
+                "responseTimeoutMs" => 1000, "maxBodySizeBytes" => 4096, "maxInflightRequests" => 1}
+    stub_request(:get, "#{@config.api_endpoint}/api/runtime/sidequest/config")
+      .to_return(body: JSON.generate(snapshot))
+      .then.to_return(body: JSON.generate(snapshot.merge("updatedAt" => 2, "sidequestIPs" => ["192.0.2.2"])))
+
+    @agent.start!
+    assert Aikido::Zen.sidequest.sidequest_ip?("192.0.2.1")
+
+    @api_stream.instance_variable_get(:@handlers).each do |handler|
+      handler.call(type: "config-updated", data: {"configUpdatedAt" => 1000})
+    end
+
+    refute Aikido::Zen.sidequest.sidequest_ip?("192.0.2.1")
+    assert Aikido::Zen.sidequest.sidequest_ip?("192.0.2.2")
   end
 
   test "#handle_attack logs the attack's message" do

@@ -97,14 +97,15 @@ module Aikido::Zen::WorkerProcess
           "updated_settings",
           KEEPALIVE_INTERVAL,
           @known_config_generation,
-          @known_firewall_lists_generation
+          @known_firewall_lists_generation,
+          Aikido::Zen.sidequest.updated_at
         )
       end
 
       def update_settings
         settings = updated_settings
         return false unless settings
-        return false unless settings["config"] || settings["firewall_lists"]
+        return false unless settings["config"] || settings["firewall_lists"] || settings["sidequest"]
 
         @config.logger.debug("Forked worker process #{Process.pid}: starting runtime settings update")
 
@@ -124,6 +125,8 @@ module Aikido::Zen::WorkerProcess
           Aikido::Zen.firewall.update_from_json(settings["firewall_lists"])
           @config.logger.debug("Forked worker process #{Process.pid}: finished firewall_lists update")
         end
+
+        Aikido::Zen.sidequest.apply_config(settings["sidequest"]) if settings["sidequest"]
 
         @config.logger.debug("Forked worker process #{Process.pid}: finished runtime settings update")
 

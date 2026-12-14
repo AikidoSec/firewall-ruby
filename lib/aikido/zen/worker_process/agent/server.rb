@@ -13,8 +13,8 @@ module Aikido::Zen::WorkerProcess
           respond.call(nil)
         end
 
-        @rpc_server.handle("updated_settings") do |respond, known_config_generation = nil, known_firewall_lists_generation = nil|
-          respond.call(updated_settings(known_config_generation, known_firewall_lists_generation))
+        @rpc_server.handle("updated_settings") do |respond, known_config_generation = nil, known_firewall_lists_generation = nil, known_sidequest_updated_at = nil|
+          respond.call(updated_settings(known_config_generation, known_firewall_lists_generation, known_sidequest_updated_at))
         end
 
         @rpc_server.handle("send_collector_events") do |respond, events_data|
@@ -68,7 +68,7 @@ module Aikido::Zen::WorkerProcess
       # @note Visible for testing.
       RequestKind = Struct.new(:route, :schema, :client_ip, :actor, :rate_limiting_group)
 
-      def updated_settings(known_config_generation = nil, known_firewall_lists_generation = nil)
+      def updated_settings(known_config_generation = nil, known_firewall_lists_generation = nil, known_sidequest_updated_at = nil)
         result = {}
 
         config_change = Aikido::Zen.api_cache.config_if_changed(known_config_generation)
@@ -80,6 +80,9 @@ module Aikido::Zen::WorkerProcess
         if firewall_lists_change
           result["firewall_lists"], result["firewall_lists_generation"] = firewall_lists_change
         end
+
+        sidequest_config = Aikido::Zen.sidequest.config_if_newer(known_sidequest_updated_at)
+        result["sidequest"] = sidequest_config if sidequest_config
 
         result
       end

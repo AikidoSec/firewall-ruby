@@ -45,6 +45,7 @@ module Aikido::Zen
         Aikido::Zen::Middleware::IPListChecker,
         Aikido::Zen::Middleware::UserAgentChecker,
         Aikido::Zen::Middleware::AttackProtector,
+        Aikido::Zen::Middleware::SidequestResponder,
         Aikido::Zen::Middleware::AttackWaveProtector,
         # Request Tracker stats do not consider failed requests, so the middleware
         # must be the last one wrapping the request.
