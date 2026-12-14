@@ -6,6 +6,7 @@ module Aikido::Zen
   module Middleware
     class SidequestResponder
       FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
+      DECOY_HEADERS = %w[content-type content-disposition location retry-after x-content-type-options x-robots-tag].freeze
 
       def initialize(app, zen: Aikido::Zen)
         @app = app
@@ -102,11 +103,44 @@ module Aikido::Zen
       def decoy_response(decoy, deadline)
         return if deadline.passed?
 
-        body = decoy["bodyBase64"].to_s.unpack1("m")
-        headers = decoy["headers"].to_h.transform_keys(&:downcase)
-          .merge("cache-control" => "no-store", "content-length" => body.bytesize.to_s)
+        status = decoy["status"]
+        return unless status.is_a?(Integer) && status.between?(200, 599)
 
-        [decoy["status"], headers, [body]]
+        body = decode_base64_body(decoy["bodyBase64"])
+        return unless body
+        return if !body.empty? && [204, 205, 304].include?(status)
+
+        headers = decoy_headers(decoy["headers"])
+        return unless headers && !deadline.passed?
+
+        if status == 204 || status == 304
+          headers.delete("content-type")
+        else
+          headers["content-length"] = body.bytesize.to_s
+        end
+        [status, headers, body.empty? ? [] : [body]]
+      end
+
+      def decode_base64_body(encoded)
+        return "" if encoded.nil?
+
+        encoded.unpack1("m0") if encoded.is_a?(String)
+      rescue ArgumentError
+        nil
+      end
+
+      def decoy_headers(headers)
+        return unless headers.nil? || headers.is_a?(Hash)
+
+        result = {"cache-control" => "no-store"}
+        headers&.each do |name, value|
+          name = name.downcase
+          next unless DECOY_HEADERS.include?(name)
+          return nil unless value.is_a?(String) && !value.b.match?(/[[:cntrl:]]/)
+
+          result[name] = value
+        end
+        result
       end
     end
   end

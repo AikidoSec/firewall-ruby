@@ -69,6 +69,28 @@ class Aikido::Zen::Middleware::SidequestResponderTest < ActiveSupport::TestCase
     assert_equal [200, ["decoy"]], [status, body]
   end
 
+  test "does not hand malformed decoys to Rack" do
+    [DECOY.except("status"), DECOY.merge("bodyBase64" => "%%%"),
+      DECOY.merge("headers" => {"retry-after" => 123})].each_with_index do |decoy, index|
+      path = "/malformed-#{index}"
+      lookup = stub_fetch_decoy(decoy, path: path)
+      assert_equal [201, {}, ["answer=42"]], @app.call(form_env("answer=42", path: path))
+      assert_requested lookup, times: 1
+    end
+
+    lookup = stub_fetch_decoy(FORM)
+    submit = stub_request(:post, SUBMIT_URL).to_return(body: JSON.generate(DECOY.merge("status" => "200")))
+    assert_equal [201, {}, ["answer=42"]], @app.call(form_env("answer=42"))
+    assert_requested lookup, times: 1
+    assert_requested submit, times: 1
+  end
+
+  test "forwards only allowed decoy headers and sets framing and caching locally" do
+    stub_fetch_decoy(DECOY.merge("headers" => {"Transfer-Encoding" => "chunked", "Set-Cookie" => "example=1",
+                                               "Content-Length" => "99", "Cache-Control" => "public", "Retry-After" => "15"}))
+    assert_equal [200, {"cache-control" => "no-store", "content-length" => "5", "retry-after" => "15"}, ["decoy"]], @app.call(form_env(""))
+  end
+
   test "falls through at the deadline but keeps the slot until the HTTP worker exits" do
     started = Queue.new
     canceled = Queue.new
@@ -130,8 +152,8 @@ class Aikido::Zen::Middleware::SidequestResponderTest < ActiveSupport::TestCase
 
   private
 
-  def form_env(payload)
-    Rack::MockRequest.env_for("/form", "REMOTE_ADDR" => IP,
+  def form_env(payload, path: "/form")
+    Rack::MockRequest.env_for(path, "REMOTE_ADDR" => IP,
       "CONTENT_TYPE" => "application/x-www-form-urlencoded",
       :method => "POST", :input => payload)
   end
