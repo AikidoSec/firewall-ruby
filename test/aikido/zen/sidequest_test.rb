@@ -38,11 +38,30 @@ class Aikido::Zen::SidequestTest < ActiveSupport::TestCase
     assert @sidequest.sidequest_ip?("2001:DB8:0:0:0:0:0:1")
   end
 
-  test "caps the response timeout and body size" do
+  test "uses the configured response timeout and body size" do
     @sidequest.apply_config(CONFIG)
 
-    assert_equal 1_000, @sidequest.settings.response_timeout_ms
-    assert_equal 32 * 1024, @sidequest.settings.max_body_size_bytes
+    assert_equal 1_500, @sidequest.settings.response_timeout_ms
+    assert_equal 64 * 1024, @sidequest.settings.max_body_size_bytes
+  end
+
+  test "rejects invalid snapshots and deltas without advancing the timestamp" do
+    @sidequest.apply_config(CONFIG.merge("sidequestIPs" => ["::ffff:#{IP}"]))
+    assert @sidequest.sidequest_ip?(IP)
+
+    [{"responseTimeoutMs" => nil}, {"maxBodySizeBytes" => 0}, {"maxInflightRequests" => "1"},
+      {"enabled" => "false"}, {"sidequestIPs" => ["192.0.2.1/24"]}].each do |invalid|
+      @sidequest.apply_config(CONFIG.merge("updatedAt" => 3).merge(invalid))
+      assert_equal 1, @sidequest.updated_at
+    end
+
+    @sidequest.apply_ip_changes("updatedAt" => 3, "added" => [IP], "removed" => ["::ffff:#{IP}"])
+    @sidequest.apply_ip_changes("updatedAt" => 3, "added" => ["fe80::1%eth0"], "removed" => [])
+    assert_equal 1, @sidequest.updated_at
+
+    @sidequest.apply_ip_changes("updatedAt" => 2, "added" => ["2001:0DB8:0:0:0:0:0:1"], "removed" => ["::ffff:#{IP}"])
+    refute @sidequest.sidequest_ip?(IP)
+    assert @sidequest.sidequest_ip?(OTHER_IP)
   end
 
   test "rejects requests over the in-flight limit and frees the slot when fetching a decoy fails" do

@@ -7,9 +7,6 @@ require "concurrent"
 
 module Aikido::Zen
   class Sidequest
-    MAX_RESPONSE_TIMEOUT_MS = 1_000
-    MAX_BODY_SIZE_BYTES = 32 * 1024
-
     Snapshot = Struct.new(
       :updated_at, :enabled, :ips,
       :response_timeout_ms, :max_body_size_bytes, :max_inflight_requests,
@@ -60,16 +57,8 @@ module Aikido::Zen
     end
 
     def apply_config(data)
-      return unless data
-
-      snapshot = Snapshot.new(
-        updated_at: data["updatedAt"],
-        enabled: data["enabled"],
-        ips: data["sidequestIPs"].to_set,
-        response_timeout_ms: [data["responseTimeoutMs"], MAX_RESPONSE_TIMEOUT_MS].min,
-        max_body_size_bytes: [data["maxBodySizeBytes"], MAX_BODY_SIZE_BYTES].min,
-        max_inflight_requests: data["maxInflightRequests"]
-      )
+      snapshot = parse_config(data)
+      return unless snapshot
 
       @updates.synchronize do
         @snapshot = snapshot if @snapshot.nil? || snapshot.updated_at > @snapshot.updated_at
@@ -77,12 +66,18 @@ module Aikido::Zen
     end
 
     def apply_ip_changes(data)
+      return unless data.is_a?(Hash) && positive_integer?(data["updatedAt"])
+
+      added = parse_ips(data["added"])
+      removed = parse_ips(data["removed"])
+      return unless added && removed && added.disjoint?(removed)
+
       @updates.synchronize do
         current = @snapshot
         return unless current && data["updatedAt"] > current.updated_at
 
-        ips = (current.ips - data["removed"]) | data["added"]
-        @snapshot = Snapshot.new(**current.to_h, updated_at: data["updatedAt"], ips: ips)
+        ips = ((current.ips - removed) | added).freeze
+        @snapshot = Snapshot.new(**current.to_h, updated_at: data["updatedAt"], ips: ips).freeze
       end
     end
 
@@ -106,7 +101,7 @@ module Aikido::Zen
     end
 
     def sidequest_ip?(ip, settings = @snapshot)
-      return false unless settings&.enabled
+      return false unless settings&.enabled && !settings.ips.empty?
 
       settings.ips.include?(normalize_ip(ip))
     end
@@ -134,7 +129,42 @@ module Aikido::Zen
 
     private
 
+    def parse_config(data)
+      return unless data.is_a?(Hash)
+      return unless data["enabled"] == true || data["enabled"] == false
+      return unless data.values_at("updatedAt", "responseTimeoutMs", "maxBodySizeBytes", "maxInflightRequests").all? { |value| positive_integer?(value) }
+
+      ips = parse_ips(data["sidequestIPs"])
+      return unless ips
+
+      Snapshot.new(
+        updated_at: data["updatedAt"], enabled: data["enabled"], ips: ips,
+        response_timeout_ms: data["responseTimeoutMs"], max_body_size_bytes: data["maxBodySizeBytes"],
+        max_inflight_requests: data["maxInflightRequests"]
+      ).freeze
+    end
+
+    def positive_integer?(value)
+      value.is_a?(Integer) && value.positive?
+    end
+
+    def parse_ips(values)
+      return unless values.is_a?(Array)
+
+      ips = Set.new
+      values.each do |value|
+        ip = normalize_ip(value)
+        return nil unless ip
+
+        ips.add(ip)
+      end
+      ips.freeze
+    end
+
     def normalize_ip(ip)
+      return unless ip.is_a?(String)
+      return if ip.include?("/") || ip.include?("%") || ip.start_with?("[")
+
       address = IPAddr.new(ip)
       address = address.native if address.ipv4_mapped?
       address.to_s
