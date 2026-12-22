@@ -32,14 +32,12 @@ class Aikido::Zen::Collector::RoutesTest < ActiveSupport::TestCase
 
   test "adding requests with a schema" do
     empty_schema = Aikido::Zen::Request::Schema.new(
-      content_type: nil,
-      body_schema: EMPTY_SCHEMA,
+      body: EMPTY_SCHEMA,
       query_schema: EMPTY_SCHEMA,
       auth_schema: NO_AUTH
     )
     query_schema = Aikido::Zen::Request::Schema.new(
-      content_type: nil,
-      body_schema: EMPTY_SCHEMA,
+      body: EMPTY_SCHEMA,
       query_schema: build_schema(
         type: "object",
         properties: {mode: build_schema(type: "string")}
@@ -47,11 +45,10 @@ class Aikido::Zen::Collector::RoutesTest < ActiveSupport::TestCase
       auth_schema: auth_schema(build_auth(:cookie, "user_id"))
     )
     body_schema = Aikido::Zen::Request::Schema.new(
-      content_type: :json,
-      body_schema: build_schema(
+      body: Aikido::Zen::Request::Schema::Body.new(:json, build_schema(
         type: "object",
         properties: {name: build_schema(type: "string")}
-      ),
+      )),
       query_schema: EMPTY_SCHEMA,
       auth_schema: auth_schema(build_auth(:cookie, "user_id"))
     )
@@ -97,14 +94,12 @@ class Aikido::Zen::Collector::RoutesTest < ActiveSupport::TestCase
 
   test "#as_json serializes as a list of routes including the schema" do
     empty_schema = Aikido::Zen::Request::Schema.new(
-      content_type: nil,
-      body_schema: EMPTY_SCHEMA,
+      body: EMPTY_SCHEMA,
       query_schema: EMPTY_SCHEMA,
       auth_schema: NO_AUTH
     )
     query_schema = Aikido::Zen::Request::Schema.new(
-      content_type: nil,
-      body_schema: EMPTY_SCHEMA,
+      body: EMPTY_SCHEMA,
       query_schema: build_schema(
         type: "object",
         properties: {mode: build_schema(type: "string")}
@@ -112,11 +107,10 @@ class Aikido::Zen::Collector::RoutesTest < ActiveSupport::TestCase
       auth_schema: NO_AUTH
     )
     body_schema = Aikido::Zen::Request::Schema.new(
-      content_type: :json,
-      body_schema: build_schema(
+      body: Aikido::Zen::Request::Schema::Body.new(:json, build_schema(
         type: "object",
         properties: {name: build_schema(type: "string")}
-      ),
+      )),
       query_schema: EMPTY_SCHEMA,
       auth_schema: NO_AUTH
     )
@@ -166,8 +160,7 @@ class Aikido::Zen::Collector::RoutesTest < ActiveSupport::TestCase
     root_route = build_route("GET", "/")
 
     sampled_request = build_request(root_route, Aikido::Zen::Request::Schema.new(
-      content_type: nil,
-      body_schema: EMPTY_SCHEMA,
+      body: EMPTY_SCHEMA,
       query_schema: EMPTY_SCHEMA,
       auth_schema: NO_AUTH
     ))

@@ -7,6 +7,10 @@ class Aikido::Zen::Request::SchemaTest < ActiveSupport::TestCase
     Aikido::Zen::Request::Schema.new(**args)
   end
 
+  def build_body(type, schema)
+    Aikido::Zen::Request::Schema::Body.new(type, schema)
+  end
+
   def build_definition(data: {type: "string"})
     Aikido::Zen::Request::Schema::Definition.new(data)
   end
@@ -25,8 +29,7 @@ class Aikido::Zen::Request::SchemaTest < ActiveSupport::TestCase
 
   test "empty json decode into an empty schema" do
     assert_equal_schemas build_schema(
-      content_type: nil,
-      body_schema: EMPTY_SCHEMA,
+      body: EMPTY_SCHEMA,
       query_schema: EMPTY_SCHEMA,
       auth_schema: Aikido::Zen::Request::Schema::AuthSchemas.new([])
     ), from_json({})
@@ -34,39 +37,40 @@ class Aikido::Zen::Request::SchemaTest < ActiveSupport::TestCase
 
   test "correctly transformed" do
     assert_is_transformed build_schema(
-      content_type: nil,
-      body_schema: nil,
+      body: EMPTY_SCHEMA,
       query_schema: build_definition,
       auth_schema: auth_schemas([api_key_def, http_def])
     )
 
     assert_is_transformed build_schema(
-      content_type: "json",
-      body_schema: build_definition(data: {type: "number"}),
+      body: build_body("json", build_definition(data: {type: "number"})),
       query_schema: build_definition,
       auth_schema: auth_schemas([api_key_def, http_def])
     )
 
     assert_is_transformed build_schema(
-      content_type: "json",
-      body_schema: build_definition(data: {type: "number"}),
+      body: build_body("json", build_definition(data: {type: "number"})),
       query_schema: nil,
       auth_schema: auth_schemas([api_key_def, http_def])
     )
 
     assert_is_transformed build_schema(
-      content_type: "json",
-      body_schema: build_definition(data: {type: "number"}),
+      body: build_body("json", build_definition(data: {type: "number"})),
       query_schema: build_definition,
       auth_schema: nil
     )
 
     assert_is_transformed build_schema(
-      content_type: "json",
-      body_schema: build_definition(data: {type: "number"}),
+      body: build_body("json", build_definition(data: {type: "number"})),
       query_schema: build_definition,
       auth_schema: auth_schemas([api_key_def])
     )
+  end
+
+  test "keeps the body when merging a sample without a body" do
+    body = {"type" => "json", "schema" => {"type" => "string"}}
+
+    assert_equal({"body" => body}, from_json({"body" => body}).merge(from_json({})).as_json)
   end
 
   def assert_is_transformed(schema)

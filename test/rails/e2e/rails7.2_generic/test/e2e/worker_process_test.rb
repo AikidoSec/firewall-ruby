@@ -140,6 +140,25 @@ class WorkerProcessTest < ActiveSupport::TestCase
       assert_equal attack_count, heartbeats.sum { |a| a["blocked"].to_i }
     end
 
+    test "parent heartbeat reports bodyless GETs without body metadata" do
+      baseline = received_events(type: "heartbeat").length
+
+      2.times do
+        response = rails_get("/test/bodyless_request", headers: {"Content-Type" => "application/json"})
+        assert_equal "200", response.code
+      end
+
+      routes = poll_until do
+        routes = received_events(type: "heartbeat").drop(baseline)
+          .flat_map { |event| event.fetch("routes") }
+          .select { |route| route["method"] == "GET" && route["path"] == "/test/bodyless_request(.:format)" }
+        routes if routes.sum { |route| route.fetch("hits") } >= 2
+      end
+
+      assert_equal 2, routes.sum { |route| route.fetch("hits") }
+      routes.each { |route| assert_equal({}, route.fetch("apispec")) }
+    end
+
     test "worker process enforces rate limits shared across workers" do
       configure_mock(
         "endpoints" => [{

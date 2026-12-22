@@ -18,11 +18,15 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
   end
 
   class GenericBehaviorTest < self
+    def builder_for_request(content_type)
+      super("/", "CONTENT_TYPE" => content_type, :input => "{}")
+    end
+
     def assert_type(builder, expected)
       if expected.nil?
-        assert_nil builder.schema.content_type
+        assert_nil builder.schema.body.type
       else
-        assert_equal expected, builder.schema.content_type
+        assert_equal expected, builder.schema.body.type
       end
     end
 
@@ -34,7 +38,7 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
         "application/vnd.something+json;v=2",
         "application/csp-report"
       ].each do |content_type|
-        builder = builder_for_request("/", "CONTENT_TYPE" => content_type)
+        builder = builder_for_request(content_type)
         assert_type builder, :json
       end
     end
@@ -44,23 +48,23 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
         "application/xml",
         "text/xml"
       ].each do |content_type|
-        builder = builder_for_request("/", "CONTENT_TYPE" => content_type)
+        builder = builder_for_request(content_type)
         assert_type builder, :xml
       end
     end
 
     test "captures the request content type for urlencoded requests" do
-      builder = builder_for_request("/", "CONTENT_TYPE" => "application/x-www-form-urlencoded")
+      builder = builder_for_request("application/x-www-form-urlencoded")
       assert_type builder, :"form-urlencoded"
     end
 
     test "captures the request content type for form-data requests" do
-      builder = builder_for_request("/", "CONTENT_TYPE" => "multipart/form-data")
+      builder = builder_for_request("multipart/form-data")
       assert_type builder, :"form-data"
     end
 
     test "ignores unknown content types" do
-      builder = builder_for_request("/", "CONTENT_TYPE" => "application/x-proprietary")
+      builder = builder_for_request("application/x-proprietary")
       assert_type builder, nil
     end
   end
@@ -129,13 +133,13 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
     end
 
     def assert_schema(builder, expected)
-      assert_equal expected, builder.schema.body_schema
+      assert_equal expected, builder.schema.body.schema
     end
 
     test "builds an empty schema when there's no body" do
       builder = builder_for_request("", type: :json)
 
-      assert_schema builder, Aikido::Zen::Request::Schema::EMPTY_SCHEMA
+      assert_equal Aikido::Zen::Request::Schema::EMPTY_SCHEMA, builder.schema.body
     end
 
     test "extracts primitive properties from the body" do
@@ -466,7 +470,6 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
       JSON
 
       assert_schema Aikido::Zen::Request::Schema::EMPTY_SCHEMA | builder_1.schema | builder_2.schema, build_schema(
-        content_type: :json,
         query_schema: schema(
           type: "object",
           properties: {
@@ -474,7 +477,7 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
             "color" => schema(type: "string")
           }
         ),
-        body_schema: schema(
+        body: Aikido::Zen::Request::Schema::Body.new(:json, schema(
           type: "object",
           properties: {
             "name" => schema(type: "string"),
@@ -519,7 +522,7 @@ class Aikido::Zen::Request::Schema::BuilderTest < ActiveSupport::TestCase
             "total" => schema(type: "number"),
             "age" => schema(type: "number", optional: true)
           }
-        ),
+        )),
         auth_schema: Aikido::Zen::Request::Schema::AuthSchemas.new([])
       )
     end

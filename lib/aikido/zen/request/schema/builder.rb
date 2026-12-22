@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "definition"
+require_relative "body"
 require_relative "empty_schema"
 require_relative "auth_discovery"
 
@@ -17,8 +18,7 @@ module Aikido::Zen
 
       def schema
         Request::Schema.new(
-          content_type: body_data_type,
-          body_schema: body_schema,
+          body: body,
           query_schema: query_schema,
           auth_schema: AuthDiscovery.new(@context).schemas
         )
@@ -54,10 +54,10 @@ module Aikido::Zen
         discover_schema(@context.payload_sources[:query])
       end
 
-      def body_schema
+      def body
         return EMPTY_SCHEMA if request.content_length.to_i.zero?
 
-        discover_schema(sanitize_data(@context.payload_sources[:body]))
+        Body.new(body_data_type, discover_schema(sanitize_data(@context.payload_sources[:body])))
       end
 
       def discover_schema(object, depth: 0)
