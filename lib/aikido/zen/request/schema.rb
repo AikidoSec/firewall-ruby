@@ -9,12 +9,8 @@ module Aikido::Zen
   #
   # @see Aikido::Zen::Config#api_schema_collection_enabled?
   class Request::Schema
-    # @return [Symbol, nil] an identifier for the Content-Type header of the
-    #   request, if sent.
-    attr_reader :content_type
-
-    # @return [Aikido::Zen::Request::Schema::Definition]
-    attr_reader :body_schema
+    # @return [Aikido::Zen::Request::Schema::Body]
+    attr_reader :body
 
     # @return [Aikido::Zen::Request::Schema::Definition]
     attr_reader :query_schema
@@ -33,20 +29,16 @@ module Aikido::Zen
       Request::Schema::Builder.new(context: context).schema
     end
 
-    def initialize(content_type:, body_schema:, query_schema:, auth_schema:)
-      @content_type = content_type
+    def initialize(body:, query_schema:, auth_schema:)
+      @body = body
       @query_schema = query_schema
-      @body_schema = body_schema
       @auth_schema = auth_schema
     end
 
     # @return [Hash]
     def as_json
-      body = {"type" => content_type, "schema" => body_schema.as_json}.compact
-      body = nil if body.empty?
-
       {
-        "body" => body,
+        "body" => body.as_json,
         "query" => query_schema.as_json,
         "auth" => auth_schema.as_json
       }.compact
@@ -55,21 +47,18 @@ module Aikido::Zen
     def self.from_json(data)
       if data.empty?
         return Request::Schema.new(
-          content_type: nil,
-          body_schema: EMPTY_SCHEMA,
+          body: EMPTY_SCHEMA,
           query_schema: EMPTY_SCHEMA,
           auth_schema: Aikido::Zen::Request::Schema::AuthSchemas.new([])
         )
       end
 
-      content_type = data["body"].nil? ? nil : data["body"]["type"]
-      body_schema = data["body"].nil? ? EMPTY_SCHEMA : Aikido::Zen::Request::Schema::Definition.from_json(data["body"]["schema"])
+      body = data["body"].nil? ? EMPTY_SCHEMA : Aikido::Zen::Request::Schema::Body.from_json(data["body"])
       query_schema = data["query"].nil? ? EMPTY_SCHEMA : Aikido::Zen::Request::Schema::Definition.from_json(data["query"])
       auth_schema = Aikido::Zen::Request::Schema::AuthSchemas.from_json(data["auth"])
 
       Request::Schema.new(
-        content_type: content_type,
-        body_schema: body_schema,
+        body: body,
         query_schema: query_schema,
         auth_schema: auth_schema
       )
@@ -82,8 +71,7 @@ module Aikido::Zen
       return self if other.nil?
 
       self.class.new(
-        content_type: other.content_type,
-        body_schema: body_schema.merge(other.body_schema),
+        body: body.merge(other.body),
         query_schema: query_schema.merge(other.query_schema),
         auth_schema: auth_schema.merge(other.auth_schema)
       )
@@ -92,9 +80,8 @@ module Aikido::Zen
 
     def ==(other)
       other.is_a?(self.class) &&
-        @content_type == other.content_type &&
+        @body == other.body &&
         @query_schema == other.query_schema &&
-        @body_schema == other.body_schema &&
         @auth_schema == other.auth_schema
     end
   end

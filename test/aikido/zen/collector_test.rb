@@ -562,8 +562,7 @@ class Aikido::Zen::CollectorTest < ActiveSupport::TestCase
 
   def stub_schema(**opts)
     Aikido::Zen::Request::Schema.new(
-      content_type: nil,
-      body_schema: Aikido::Zen::Request::Schema::EMPTY_SCHEMA,
+      body: Aikido::Zen::Request::Schema::EMPTY_SCHEMA,
       query_schema: Aikido::Zen::Request::Schema::EMPTY_SCHEMA,
       auth_schema: Aikido::Zen::Request::Schema::AuthSchemas::NONE,
       **opts
