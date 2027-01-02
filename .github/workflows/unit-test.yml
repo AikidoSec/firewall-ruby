@@ -1,15 +1,20 @@
 name: 🧪 Unit tests
 
 on:
-  - push
-  - workflow_call
+  push:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   test:
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     name: Ruby ${{ matrix.ruby }}
