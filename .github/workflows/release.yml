@@ -33,7 +33,8 @@ jobs:
       contents: read
       id-token: write
     uses: $/.github/workflows/unit-test.yml
-    secrets: inherit
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
   lint:
     name: 🧹 Lint code
     needs: verify-version
